@@ -21,3 +21,6 @@ do $$ begin
   alter publication supabase_realtime add table public.tasks;
 exception when duplicate_object then null;
 end $$;
+-- Table permissions: signed-in users only; the policies above limit them to their own rows.
+revoke all on public.tasks from anon, authenticated;
+grant select, insert, update, delete on public.tasks to authenticated;
