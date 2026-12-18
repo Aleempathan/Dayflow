@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { addDays, addMonths, addWeeks, addYears, format, isToday, isTomorrow, isYesterday, parseISO, startOfDay, startOfMonth, startOfWeek, startOfYear } from 'date-fns';
 import {
   ArrowRight, BarChart3, Bell, BellRing, Briefcase, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock3,
-  Cloud, GraduationCap, Heart, HeartPulse, Home, LogOut, Plus, Repeat, Search, Shapes, Target, Timer, Trash2, User, Wallet, X,
+  CalendarRange, Cloud, GraduationCap, Heart, HeartPulse, Home, Layers, LogOut, Menu, Moon, Palette, Plus, Repeat, Search, Settings, Shapes, Sun, Target, Timer, Trash2, User, Wallet, X,
 } from 'lucide-react';
 import { supabase } from './supabase';
 import type { Category, Priority, Task } from './types';
@@ -11,6 +11,7 @@ const categories: Category[] = ['Work', 'Learning', 'Personal', 'Family', 'Healt
 const catIcon: Record<Category, typeof Briefcase> = {
   Work: Briefcase, Learning: GraduationCap, Personal: User, Family: Heart, Health: HeartPulse, Finance: Wallet, Other: Shapes,
 };
+const catDot: Record<Category, string> = { Work: '#7c3aed', Learning: '#3b82f6', Personal: '#ec4899', Family: '#f59e0b', Health: '#22c55e', Finance: '#eab308', Other: '#94a3b8' };
 const priorityRank: Record<Priority, number> = { High: 0, Medium: 1, Low: 2 };
 
 const at = (h: number, m: number, dayOffset = 0) => { const d = addDays(new Date(), dayOffset); d.setHours(h, m, 0, 0); return d.toISOString(); };
@@ -28,6 +29,7 @@ const pendingEmailKey = 'dayflow.pendingEmail';
 const onboardedKey = 'dayflow.onboarded';
 const nameKey = 'dayflow.name';
 const mutedKey = 'dayflow.mutedReminders';
+const themeKey = 'dayflow.theme.v2';
 const demoIds = new Set(initial.map(t => t.id));
 
 const toRow = (t: Task, uid: string) => ({ id: t.id, user_id: uid, title: t.title, category: t.category, priority: t.priority, due_at: t.dueAt, completed: t.completed, notes: t.notes, repeat_rule: t.repeat, created_at: t.createdAt });
@@ -44,7 +46,8 @@ function readJSON<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; }
 }
 
-type View = 'home' | 'plan' | 'insights' | 'profile';
+type View = 'home' | 'plan' | 'done' | 'insights' | 'profile';
+type Theme = 'light' | 'dark';
 type Range = 'Week' | 'Month' | 'Year';
 type Form = { title: string; notes: string; category: Category; priority: Priority; date: string; time: string; repeat: Task['repeat']; reminder: boolean };
 
@@ -53,7 +56,9 @@ export default function App() {
   const [view, setView] = useState<View>('home');
   const [onboarded, setOnboarded] = useState(() => !!localStorage.getItem(onboardedKey));
   const [selectedDay, setSelectedDay] = useState(() => dayKey(new Date()));
-  const [planTab, setPlanTab] = useState<'Upcoming' | 'All' | 'Done'>('Upcoming');
+  const [planTab, setPlanTab] = useState<'Upcoming' | 'All'>('Upcoming');
+  const [drawer, setDrawer] = useState(false);
+  const [theme, setTheme] = useState<Theme>(() => localStorage.getItem(themeKey) === 'dark' ? 'dark' : 'light');
   const [planCategory, setPlanCategory] = useState<Category | 'All'>('All');
   const [query, setQuery] = useState('');
   const [range, setRange] = useState<Range>('Week');
@@ -73,6 +78,17 @@ export default function App() {
   useEffect(() => { localStorage.setItem(localKey, JSON.stringify(tasks)); }, [tasks]);
   useEffect(() => { localStorage.setItem(mutedKey, JSON.stringify(muted)); }, [muted]);
   useEffect(() => { localStorage.setItem(nameKey, name); }, [name]);
+  useEffect(() => {
+    localStorage.setItem(themeKey, theme);
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0f0d1a' : '#f6f4fd');
+  }, [theme]);
+  useEffect(() => {
+    if (!drawer) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setDrawer(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawer]);
   useEffect(() => { if (!notice) return; const id = window.setTimeout(() => setNotice(''), 6000); return () => window.clearTimeout(id); }, [notice]);
 
   // Reminders: fire a notification at each task's due minute (unless muted), plus an 8 AM summary.
@@ -269,37 +285,80 @@ export default function App() {
     </div>;
   }
 
-  const navItems: [View, typeof Home, string][] = [['home', Home, 'Home'], ['plan', CalendarDays, 'Plan'], ['insights', BarChart3, 'Insights'], ['profile', User, 'Profile']];
+  const go = (v: View) => { setView(v); setDrawer(false); window.scrollTo(0, 0); };
+  const todayOpen = tasks.filter(t => !t.completed && isToday(parseISO(t.dueAt))).length;
+  const doneTotal = tasks.filter(t => t.completed).length;
+  const initialChar = (name.trim()[0] || user?.email?.[0] || 'D').toUpperCase();
+  const overdueAny = tasks.some(t => !t.completed && parseISO(t.dueAt) < new Date());
+
+  function MenuItem({ icon: Icon, label, active, count, dot, trail, onClick }: { icon: typeof Home; label: string; active?: boolean; count?: number; dot?: string; trail?: string; onClick: () => void }) {
+    return <button className={`menu-item ${active ? 'on' : ''}`} onClick={onClick}>
+      <Icon size={21} /><span className="grow">{label}</span>
+      {!!count && <span className="count">{count}</span>}
+      {dot && <i className="cat-dot" style={{ background: dot }} />}
+      {trail && <span className="trail">{trail}</span>}
+    </button>;
+  }
+  function menuContent() {
+    const planOn = (tab: 'Upcoming' | 'All') => view === 'plan' && planCategory === 'All' && planTab === tab;
+    return <>
+      <button className="menu-profile" onClick={() => go('profile')}>
+        <span className="avatar">{initialChar}</span>
+        <span className="grow"><b>{name.trim() || 'Your profile'}</b><small>{user?.email || 'Not signed in'}</small></span>
+        <ChevronRight size={18} />
+      </button>
+      <nav className="menu-list">
+        <MenuItem icon={Home} label="Home" active={view === 'home'} onClick={() => go('home')} />
+        <MenuItem icon={CalendarDays} label="Today" count={todayOpen} onClick={() => { setSelectedDay(dayKey(new Date())); go('home'); }} />
+        <MenuItem icon={CalendarRange} label="Upcoming" active={planOn('Upcoming')} onClick={() => { setPlanTab('Upcoming'); setPlanCategory('All'); go('plan'); }} />
+        <MenuItem icon={Layers} label="All Tasks" active={planOn('All')} onClick={() => { setPlanTab('All'); setPlanCategory('All'); go('plan'); }} />
+        <MenuItem icon={CheckCircle2} label="Completed" active={view === 'done'} count={doneTotal} onClick={() => { setPlanCategory('All'); go('done'); }} />
+        <MenuItem icon={BarChart3} label="Insights" active={view === 'insights'} onClick={() => go('insights')} />
+      </nav>
+      <div className="menu-label">CATEGORIES</div>
+      <nav className="menu-list">{categories.map(c =>
+        <MenuItem key={c} icon={catIcon[c]} label={c} dot={catDot[c]} active={view === 'plan' && planCategory === c} onClick={() => { setPlanTab('All'); setPlanCategory(c); go('plan'); }} />)}
+      </nav>
+      <hr className="menu-rule" />
+      <nav className="menu-list">
+        <MenuItem icon={Settings} label="Settings" active={view === 'profile'} onClick={() => go('profile')} />
+        <MenuItem icon={theme === 'dark' ? Sun : Moon} label="Appearance" trail={theme === 'dark' ? 'Dark' : 'Light'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
+      </nav>
+    </>;
+  }
+
   return <div className="phone app">
     <aside className="sidebar">
       <div className="logo-row side-logo"><span className="logo-mark"><Check size={18} strokeWidth={3} /></span>DayFlow</div>
       <button className="btn-primary wide" onClick={() => openEditor()}><Plus size={19} /> New Task</button>
-      <nav className="side-nav">{navItems.map(([v, Icon, label]) =>
-        <button key={v} className={`side-item ${view === v ? 'on' : ''}`} onClick={() => setView(v)}><Icon size={20} />{label}</button>)}
-      </nav>
-      <div className="side-foot">
-        <span className="avatar sm">{(name.trim()[0] || user?.email?.[0] || 'D').toUpperCase()}</span>
-        <span className="grow"><b>{name.trim() || 'Your profile'}</b><small>{user ? 'Cloud sync on' : 'Saved on this device'}</small></span>
-      </div>
+      {menuContent()}
     </aside>
     <main className={`screen view-${view}`}>
+      <header className="topbar">
+        <button className="glass-btn menu-btn" aria-label="Open menu" onClick={() => setDrawer(true)}><Menu size={24} /></button>
+        <div className="logo-row top-logo"><span className="logo-mark"><Check size={17} strokeWidth={3} /></span>DayFlow</div>
+        <button className="glass-btn" aria-label="Notifications" onClick={() => permission === 'granted' ? (setPlanTab('Upcoming'), setPlanCategory('All'), go('plan')) : askPermission()}><Bell size={22} />{overdueAny && <i className="badge" />}</button>
+      </header>
       {view === 'home' && HomeView()}
-      {view === 'plan' && PlanView()}
+      {(view === 'plan' || view === 'done') && PlanView()}
       {view === 'insights' && InsightsView()}
       {view === 'profile' && ProfileView()}
     </main>
-    <nav className="tabbar">
+    <nav className="tabbar glass">
       <TabButton v="home" icon={<Home size={22} />} label="Home" />
       <TabButton v="plan" icon={<CalendarDays size={22} />} label="Plan" />
       <button className="fab" aria-label="Add task" onClick={() => openEditor()}><Plus size={28} strokeWidth={2.4} /></button>
+      <TabButton v="done" icon={<CheckCircle2 size={22} />} label="Done" />
       <TabButton v="insights" icon={<BarChart3 size={22} />} label="Insights" />
-      <TabButton v="profile" icon={<User size={22} />} label="Profile" />
     </nav>
+    {drawer && <div className="drawer-backdrop" onClick={() => setDrawer(false)}>
+      <aside className="drawer" role="dialog" aria-label="Menu" onClick={e => e.stopPropagation()}>{menuContent()}</aside>
+    </div>}
     {toast}
   </div>;
 
   function TabButton({ v, icon, label }: { v: View; icon: ReactNode; label: string }) {
-    return <button className={`tab ${view === v ? 'on' : ''}`} onClick={() => { setView(v); window.scrollTo(0, 0); }}>{icon}<span>{label}</span></button>;
+    return <button className={`tab ${view === v ? 'on' : ''}`} onClick={() => go(v)}>{icon}<span>{label}</span></button>;
   }
 
   function TaskRow({ t, showDay }: { t: Task; showDay?: boolean }) {
@@ -326,13 +385,11 @@ export default function App() {
     const done = dayTasks.filter(t => t.completed).length;
     const pct = dayTasks.length ? Math.round(done / dayTasks.length * 100) : 0;
     const focus = dayTasks.filter(t => !t.completed).sort((a, b) => priorityRank[a.priority] - priorityRank[b.priority] || a.dueAt.localeCompare(b.dueAt))[0];
-    const overdue = tasks.some(t => !t.completed && parseISO(t.dueAt) < new Date());
     const sel = parseISO(selectedDay);
     const hour = new Date().getHours();
     return <>
       <header className="hello">
         <div><h1>Hey, {displayName} <span className="wave">👋</span></h1><p>{hour < 12 ? 'Good morning! ' : hour < 18 ? '' : 'Good evening! '}Let's make progress today!</p></div>
-        <button className="round-btn" aria-label="Notifications" onClick={() => permission === 'granted' ? setView('plan') : askPermission()}><Bell size={21} />{overdue && <i className="badge" />}</button>
       </header>
 
       <div className="week card">{strip.map(d => {
@@ -358,34 +415,35 @@ export default function App() {
         <ChevronRight size={20} className="muted" />
       </button>
 
-      <div className="section-head"><h2>{isToday(sel) ? "Today's Tasks" : `${dayTitle(sel)}'s Tasks`} <span>({dayTasks.length})</span></h2><button className="link" onClick={() => { setPlanTab('Upcoming'); setView('plan'); }}>See All</button></div>
+      <div className="section-head"><h2>{isToday(sel) ? "Today's Tasks" : `${dayTitle(sel)}'s Tasks`} <span>({dayTasks.length})</span></h2><button className="link" onClick={() => { setPlanTab('Upcoming'); setPlanCategory('All'); go('plan'); }}>See All</button></div>
       <div className="list">{dayTasks.length ? dayTasks.map(t => <TaskRow key={t.id} t={t} />) : <Empty text="No tasks for this day." action="Add a task" />}</div>
     </>;
   }
 
   function PlanView() {
+    const isDone = view === 'done';
     const q = query.trim().toLowerCase();
     const todayStart = startOfDay(new Date());
     const list = tasks.filter(t => {
-      const tabOk = planTab === 'Done' ? t.completed : planTab === 'Upcoming' ? !t.completed : true;
+      const tabOk = isDone ? t.completed : planTab === 'Upcoming' ? !t.completed : true;
       return tabOk && (planCategory === 'All' || t.category === planCategory) && (!q || t.title.toLowerCase().includes(q) || t.notes.toLowerCase().includes(q));
-    }).sort(planTab === 'Done' ? (a, b) => b.dueAt.localeCompare(a.dueAt) : byPlan);
+    }).sort(isDone ? (a, b) => b.dueAt.localeCompare(a.dueAt) : byPlan);
     const groups = new Map<string, Task[]>();
     for (const t of list) {
       const d = parseISO(t.dueAt);
-      const key = planTab !== 'Done' && !t.completed && d < todayStart ? 'Overdue' : dayTitle(d);
+      const key = !isDone && !t.completed && d < todayStart ? 'Overdue' : dayTitle(d);
       groups.set(key, [...(groups.get(key) || []), t]);
     }
     const ordered = [...groups.entries()];
     return <>
-      <header className="page-head"><div><h1>Plan</h1><p>Everything on your list, by day.</p></div></header>
+      <header className="page-head"><div><h1>{isDone ? 'Done' : planCategory !== 'All' ? planCategory : 'Plan'}</h1><p>{isDone ? "Everything you've finished. Nice work." : 'Everything on your list, by day.'}</p></div></header>
       <div className="search"><Search size={18} /><input placeholder="Search tasks" value={query} onChange={e => setQuery(e.target.value)} />{query && <button aria-label="Clear search" onClick={() => setQuery('')}><X size={16} /></button>}</div>
-      <Segmented options={['Upcoming', 'All', 'Done'] as const} value={planTab} onChange={setPlanTab} />
+      {!isDone && <Segmented options={['Upcoming', 'All'] as const} value={planTab} onChange={setPlanTab} />}
       <div className="chips">{(['All', ...categories] as const).map(c => <button key={c} className={`filter ${planCategory === c ? 'on' : ''}`} onClick={() => setPlanCategory(c)}>{c}</button>)}</div>
       {ordered.length ? ordered.map(([label, items]) => <section key={label} className="group">
         <h3 className={label === 'Overdue' ? 'late' : ''}>{label} <span>{items.length}</span></h3>
         <div className="list">{items.map(t => <TaskRow key={t.id} t={t} showDay={label === 'Overdue'} />)}</div>
-      </section>) : <Empty text={planTab === 'Done' ? 'No completed tasks yet.' : q ? 'No tasks match your search.' : "You're all caught up."} action={planTab === 'Done' ? undefined : 'Add a task'} />}
+      </section>) : <Empty text={isDone ? 'No completed tasks yet.' : q ? 'No tasks match your search.' : "You're all caught up."} action={isDone ? undefined : 'Add a task'} />}
     </>;
   }
 
@@ -437,10 +495,9 @@ export default function App() {
   }
 
   function ProfileView() {
-    const initialChar = (name.trim()[0] || user?.email?.[0] || 'D').toUpperCase();
     const total = tasks.length, done = tasks.filter(t => t.completed).length;
     return <>
-      <header className="page-head"><div><h1>Profile</h1><p>Your account, sync and reminders.</p></div></header>
+      <header className="page-head"><div><h1>Settings</h1><p>Your profile, sync, reminders and appearance.</p></div></header>
       <section className="card profile-card">
         <span className="avatar">{initialChar}</span>
         <div className="grow">
@@ -476,6 +533,10 @@ export default function App() {
           <span className="grow"><b>Notifications</b><small>{permission === 'granted' ? 'On for this device' : permission === 'denied' ? 'Blocked in browser settings' : permission === 'unsupported' ? 'Not supported in this browser' : 'Get a nudge when tasks are due'}</small></span>
           <button role="switch" aria-checked={permission === 'granted'} className={`switch ${permission === 'granted' ? 'on' : ''}`} onClick={askPermission} disabled={permission === 'granted' || permission === 'unsupported'}><i /></button>
         </div>
+      </section>
+      <section className="card settings">
+        <h2><Palette size={19} /> Appearance</h2>
+        <div className="appearance"><Segmented options={['Light', 'Dark'] as const} value={theme === 'dark' ? 'Dark' : 'Light'} onChange={v => setTheme(v === 'Dark' ? 'dark' : 'light')} /></div>
       </section>
       <p className="footer">DayFlow · Small steps, big changes</p>
     </>;
