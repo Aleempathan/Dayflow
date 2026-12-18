@@ -14,6 +14,9 @@ const initial: Task[] = [
 ];
 const iconFor:Record<Category,string>={Work:'▦',Learning:'✳',Personal:'◉',Family:'♡',Health:'⌁',Finance:'₹',Other:'＋'};
 const localKey='dayflow.tasks.v1';
+const ownerKey='dayflow.owner';
+const demoIds=new Set(initial.map(t=>t.id));
+const toRow=(t:Task,uid:string)=>({id:t.id,user_id:uid,title:t.title,category:t.category,priority:t.priority,due_at:t.dueAt,completed:t.completed,notes:t.notes,repeat_rule:t.repeat,created_at:t.createdAt});
 function dateLabel(iso:string){const d=parseISO(iso);return isToday(d)?`Today, ${format(d,'h:mm a')}`:isTomorrow(d)?`Tomorrow, ${format(d,'h:mm a')}`:format(d,'MMM d, h:mm a')}
 export default function App(){
  const [tasks,setTasks]=useState<Task[]>(()=>{try{return JSON.parse(localStorage.getItem(localKey)||'null')||initial}catch{return initial}});
@@ -23,11 +26,26 @@ export default function App(){
  useEffect(()=>{localStorage.setItem(localKey,JSON.stringify(tasks));},[tasks]);
  useEffect(()=>{localStorage.setItem('dayflow.theme',theme);document.documentElement.dataset.theme=theme;},[theme]);
  useEffect(()=>{const tick=()=>{if(typeof Notification==='undefined'||Notification.permission!=='granted')return;const now=new Date();const minuteKey=format(now,'yyyy-MM-dd HH:mm');tasks.filter(t=>!t.completed&&format(parseISO(t.dueAt),'yyyy-MM-dd HH:mm')===minuteKey).forEach(t=>{const k=`dayflow.notified.${t.id}.${minuteKey}`;if(!localStorage.getItem(k)){new Notification('DayFlow reminder',{body:t.title,icon:'/icon-192.png'});localStorage.setItem(k,'1')}});if(now.getHours()===8&&now.getMinutes()===0){const k=`dayflow.summary.${format(now,'yyyy-MM-dd')}`;if(!localStorage.getItem(k)){const due=tasks.filter(t=>!t.completed&&isToday(parseISO(t.dueAt))).length;new Notification('Good morning — your DayFlow plan',{body:`You have ${due} task${due===1?'':'s'} scheduled for today.`,icon:'/icon-192.png'});localStorage.setItem(k,'1')}}};tick();const id=window.setInterval(tick,30000);return()=>window.clearInterval(id)},[tasks]);
- useEffect(()=>{if(!supabase)return;let active=true;supabase.auth.getSession().then(({data,error})=>{if(!active)return;if(error){setNotice(error.message);return}const sessionUser=data.session?.user||null;setUser(sessionUser);if(sessionUser)loadCloud(sessionUser.id)});const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>{if(!active)return;const nextUser=s?.user||null;setUser(nextUser);if(nextUser)loadCloud(nextUser.id);else setTasks([])});return()=>{active=false;subscription.unsubscribe()}},[]);
- async function loadCloud(uid:string){if(!supabase)return;const {data,error}=await supabase.from('tasks').select('*').eq('user_id',uid).order('due_at');if(error){setNotice(`Cloud sync error: ${error.message}`);return}if(data)setTasks(data.map((r:any)=>({id:r.id,title:r.title,category:r.category,priority:r.priority,dueAt:r.due_at,completed:r.completed,notes:r.notes||'',repeat:r.repeat_rule||'Never',createdAt:r.created_at})));}
+ // Auth: clear tasks only on a real sign-out of a synced account, never just because nobody is signed in.
+ useEffect(()=>{if(!supabase)return;let active=true;const {data:{subscription}}=supabase.auth.onAuthStateChange((event,s)=>{if(!active)return;const nextUser=s?.user||null;setUser(nextUser);if(nextUser)loadCloud(nextUser.id);else if(event==='SIGNED_OUT'&&localStorage.getItem(ownerKey)){localStorage.removeItem(ownerKey);setTasks([])}});return()=>{active=false;subscription.unsubscribe()}},[]);
+ async function loadCloud(uid:string){
+  if(!supabase)return;
+  // First sign-in on this browser: upload tasks created while signed out before showing the cloud list.
+  if(!localStorage.getItem(ownerKey)){
+   let local:Task[]=[];try{local=JSON.parse(localStorage.getItem(localKey)||'[]')||[]}catch{local=[]}
+   const rows=local.filter(t=>!demoIds.has(t.id)).map(t=>toRow(t,uid));
+   if(rows.length){const {error}=await supabase.from('tasks').upsert(rows);if(error){setNotice(`Could not upload this device's tasks: ${error.message}`);return}}
+   localStorage.setItem(ownerKey,uid);
+  }
+  const {data,error}=await supabase.from('tasks').select('*').eq('user_id',uid).order('due_at');
+  if(error){setNotice(`Cloud sync error: ${error.message}`);return}
+  if(data)setTasks(data.map((r:any)=>({id:r.id,title:r.title,category:r.category,priority:r.priority,dueAt:r.due_at,completed:r.completed,notes:r.notes||'',repeat:r.repeat_rule||'Never',createdAt:r.created_at})));
+ }
+ // Also refresh when the app is reopened or refocused, in case live updates were missed.
+ useEffect(()=>{if(!supabase||!user?.id)return;const refresh=()=>{if(document.visibilityState==='visible')loadCloud(user.id)};document.addEventListener('visibilitychange',refresh);window.addEventListener('focus',refresh);return()=>{document.removeEventListener('visibilitychange',refresh);window.removeEventListener('focus',refresh)}},[user?.id]);
  useEffect(()=>{if(!supabase||!user?.id)return;const channel=supabase.channel(`dayflow-tasks-${user.id}`).on('postgres_changes',{event:'*',schema:'public',table:'tasks',filter:`user_id=eq.${user.id}`},()=>{loadCloud(user.id)}).subscribe((status)=>{if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')setNotice('Live sync is unavailable. Refresh to load the latest tasks.')});return()=>{supabase?.removeChannel(channel)}},[user?.id]);
  async function signIn(){if(!supabase){setNotice('Add your Supabase project keys to .env to enable cloud sync. Your tasks are saved on this device for now.');return}if(!email.trim())return;setAuthBusy(true);const {error}=await supabase.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin}});setAuthBusy(false);setNotice(error?error.message:'Magic sign-in link sent. Check your email on this device.');}
- async function persistCloud(t:Task,remove=false){if(!supabase||!user)return;const row={id:t.id,user_id:user.id,title:t.title,category:t.category,priority:t.priority,due_at:t.dueAt,completed:t.completed,notes:t.notes,repeat_rule:t.repeat,created_at:t.createdAt};if(remove)await supabase.from('tasks').delete().eq('id',t.id).eq('user_id',user.id);else await supabase.from('tasks').upsert(row);}
+ async function persistCloud(t:Task,remove=false){if(!supabase||!user)return;const {error}=remove?await supabase.from('tasks').delete().eq('id',t.id).eq('user_id',user.id):await supabase.from('tasks').upsert(toRow(t,user.id));if(error)setNotice(`Could not save to cloud: ${error.message}`);}
  const today=tasks.filter(t=>isToday(parseISO(t.dueAt))); const completed=today.filter(t=>t.completed).length; const pct=today.length?Math.round(completed/today.length*100):0;
  const visible=useMemo(()=>tasks.filter(t=>{const d=parseISO(t.dueAt);const matchesTab=tab==='Today'?isToday(d):tab==='Upcoming'?d>=new Date()&&!isToday(d):tab==='Completed'?t.completed:true;return matchesTab&&(category==='All'||t.category===category)&&t.title.toLowerCase().includes(query.toLowerCase())}),[tasks,tab,category,query]);
  function openNew(){setEditing(null);setForm({title:'',category:'Work',priority:'Medium',date:format(new Date(),'yyyy-MM-dd'),time:'09:00',notes:'',repeat:'Never'});setShowForm(true)}

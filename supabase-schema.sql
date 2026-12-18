@@ -16,3 +16,8 @@ create policy "Users can read their own tasks" on public.tasks for select using 
 create policy "Users can insert their own tasks" on public.tasks for insert with check (auth.uid() = user_id);
 create policy "Users can update their own tasks" on public.tasks for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
 create policy "Users can delete their own tasks" on public.tasks for delete using (auth.uid() = user_id);
+-- Enable live updates between devices (safe to run more than once).
+do $$ begin
+  alter publication supabase_realtime add table public.tasks;
+exception when duplicate_object then null;
+end $$;
