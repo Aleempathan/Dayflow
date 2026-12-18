@@ -290,3 +290,80 @@ h1, h2, h3, p { margin: 0; }
   .cat-tile { font-size: 12px; }
   .two-col { grid-template-columns: 1fr; }
 }
+
+/* ---------- Web / larger screens ---------- */
+.sidebar { display: none; }
+@media (hover: hover) {
+  .task { transition: box-shadow .15s, transform .15s; }
+  .task:not(.done):hover { box-shadow: 0 10px 28px rgba(76, 52, 160, .12); }
+  .tab:hover, .side-item:hover { color: var(--brand); }
+  .filter:hover, .cat-tile:hover, .prio-pill:hover { border-color: #cdbdfc; }
+}
+
+/* Tablet: roomier single column, bottom tab bar stays */
+@media (min-width: 640px) {
+  .phone { max-width: 760px; }
+  .tabbar { max-width: 760px; }
+  .screen { padding-left: 32px; padding-right: 32px; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .cat-grid { grid-template-columns: repeat(7, 1fr); }
+  .toast { max-width: 520px; }
+}
+
+/* Desktop web: sidebar navigation and multi-column content */
+@media (min-width: 1024px) {
+  body { background: var(--bg); }
+  .phone { max-width: none; box-shadow: none; }
+  .phone.app { display: grid; grid-template-columns: 264px minmax(0, 1fr); min-height: 100vh; }
+  .tabbar { display: none; }
+  .sidebar { display: flex; flex-direction: column; gap: 22px; position: sticky; top: 0; height: 100vh; padding: 28px 18px 22px; background: #fff; border-right: 1px solid var(--line); }
+  .side-logo { font-size: 23px; padding: 0 8px 6px; }
+  .side-logo .logo-mark { width: 34px; height: 34px; }
+  .sidebar .btn-primary { height: 48px; font-size: 15px; }
+  .side-nav { display: grid; gap: 4px; }
+  .side-item { display: flex; align-items: center; gap: 13px; padding: 12px 14px; border-radius: 12px; font-weight: 500; font-size: 15px; color: #57526f; text-align: left; transition: background .15s, color .15s; }
+  .side-item.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+  .side-foot { margin-top: auto; display: flex; align-items: center; gap: 11px; padding: 12px; border-radius: 14px; background: var(--brand-soft-2); }
+  .side-foot b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .side-foot small { color: var(--muted); font-size: 12.5px; }
+
+  .screen { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 20px 24px; width: 100%; max-width: 1120px; margin: 0 auto; padding: 40px 48px 56px; }
+  .screen > * { grid-column: 1 / -1; }
+  .hello h1, .page-head h1 { font-size: 32px; }
+
+  /* Home: progress and focus side by side */
+  .view-home > .progress, .view-home > .focus { grid-column: auto; }
+  .view-home > .focus { align-self: stretch; padding: 22px 24px; }
+  .view-home .week { padding: 10px; }
+  .view-home .day { padding: 12px 0 8px; }
+
+  /* Lists: two columns of task cards */
+  .view-home > .list, .group .list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .list > .empty { grid-column: 1 / -1; }
+
+  /* Plan: search and tabs on one row */
+  .view-plan > .search { grid-column: 1; }
+  .view-plan > .segmented { grid-column: 2; align-self: center; }
+  .chips { margin: 0; padding: 2px 0; flex-wrap: wrap; overflow: visible; }
+
+  /* Insights: trend and categories side by side */
+  .screen .stats { gap: 24px; }
+  .view-insights > .segmented { grid-column: 1; max-width: 420px; }
+  .view-insights > .stats, .view-profile > .stats { grid-template-columns: repeat(2, 1fr); }
+  .view-insights > .trend, .view-insights > .cats { grid-column: auto; }
+  .bars { height: 220px; }
+
+  /* Profile: two columns */
+  .view-profile > .profile-card, .view-profile > .stats, .view-profile > .settings { grid-column: auto; }
+  .view-profile > .settings { align-self: start; }
+
+  /* Task editor: centred card */
+  .phone.editor { max-width: 720px; margin: 40px auto; min-height: 0; border-radius: 28px; background: #fbfaff; box-shadow: 0 0 0 1px var(--line), 0 30px 80px rgba(76, 52, 160, .10); overflow: hidden; }
+  .editor-head { position: static; background: transparent; padding: 18px 20px 4px; }
+  .editor-body { padding: 4px 36px 36px; }
+  .editor .two-col { grid-template-columns: 1fr 1fr; }
+  .editor .submit { align-self: flex-end; width: auto; min-width: 220px; }
+
+  /* Onboarding: centred card */
+  .onboarding { max-width: 520px; margin: 48px auto; min-height: 0; border-radius: 32px; background: #fff; box-shadow: 0 30px 80px rgba(76, 52, 160, .10); padding: 48px 44px 40px; }
+}

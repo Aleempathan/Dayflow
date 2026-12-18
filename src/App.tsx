@@ -269,8 +269,20 @@ export default function App() {
     </div>;
   }
 
-  return <div className="phone">
-    <main className="screen">
+  const navItems: [View, typeof Home, string][] = [['home', Home, 'Home'], ['plan', CalendarDays, 'Plan'], ['insights', BarChart3, 'Insights'], ['profile', User, 'Profile']];
+  return <div className="phone app">
+    <aside className="sidebar">
+      <div className="logo-row side-logo"><span className="logo-mark"><Check size={18} strokeWidth={3} /></span>DayFlow</div>
+      <button className="btn-primary wide" onClick={() => openEditor()}><Plus size={19} /> New Task</button>
+      <nav className="side-nav">{navItems.map(([v, Icon, label]) =>
+        <button key={v} className={`side-item ${view === v ? 'on' : ''}`} onClick={() => setView(v)}><Icon size={20} />{label}</button>)}
+      </nav>
+      <div className="side-foot">
+        <span className="avatar sm">{(name.trim()[0] || user?.email?.[0] || 'D').toUpperCase()}</span>
+        <span className="grow"><b>{name.trim() || 'Your profile'}</b><small>{user ? 'Cloud sync on' : 'Saved on this device'}</small></span>
+      </div>
+    </aside>
+    <main className={`screen view-${view}`}>
       {view === 'home' && HomeView()}
       {view === 'plan' && PlanView()}
       {view === 'insights' && InsightsView()}
